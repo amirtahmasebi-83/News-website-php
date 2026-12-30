@@ -1,166 +1,168 @@
 
+
 <?php
-include("../config.php");
+include("config.php");
 
-$message = "";
+$search = mysqli_real_escape_string($conn, $_GET['search'] ?? '');
+$category = mysqli_real_escape_string($conn, $_GET['category'] ?? '');
 
-if (isset($_POST['add'])) {
+$limit = 5;
+$page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 
-    $title = mysqli_real_escape_string($conn, $_POST['title']);
-    $content = mysqli_real_escape_string($conn, $_POST['content']);
-    $date = $_POST['date'];
-    $category = mysqli_real_escape_string($conn, $_POST['category']);
+$where = " WHERE 1=1 ";
 
-    $image = "";
-
-    if (!empty($_FILES['image']['name'])) {
-
-        $file = $_FILES['image'];
-
-        if ($file['error'] == 0 && $file['size'] <= 5 * 1024 * 1024) {
-
-            $info = getimagesize($file['tmp_name']);
-
-            if ($info !== false) {
-
-                $types = [
-                    'image/jpeg' => 'jpg',
-                    'image/png' => 'png',
-                    'image/webp' => 'webp'
-                ];
-
-                $mime = $info['mime'];
-
-                if (isset($types[$mime])) {
-
-                    $image = uniqid('news_') . '.' . $types[$mime];
-
-                    move_uploaded_file(
-                        $file['tmp_name'],
-                        "../images/" . $image
-                    );
-                }
-            }
-        }
-    }
-
-    $sql = "INSERT INTO news
-    (title, content, news_date, category, image)
-    VALUES ('$title', '$content', '$date', '$category', '$image')";
-
-    mysqli_query($conn, $sql);
-
-    header("Location: index.php");
-    exit;
+if ($search != "") {
+    $where .= " AND (title LIKE '%$search%' OR content LIKE '%$search%')";
 }
 
-$result = mysqli_query($conn, "SELECT * FROM news ORDER BY id DESC");
+if ($category != "") {
+    $where .= " AND category='$category'";
+}
+
+$count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM news $where");
+$total = mysqli_fetch_assoc($count)['total'];
+
+$pages = ceil($total / $limit);
+$page = min($page, max(1, $pages));
+$start = ($page - 1) * $limit;
+
+$sql = "SELECT * FROM news $where ORDER BY id DESC LIMIT $start, $limit";
+$result = mysqli_query($conn, $sql);
 ?>
 
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>مدیریت سایت خبری</title>
-    <link rel="stylesheet" href="../css/style.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>سایت خبری من</title>
+    <link rel="stylesheet" href="css/style.css">
 </head>
+
 <body>
 
 <header>
-    <h1>پنل مدیریت سایت خبری</h1>
-    <p>مدیریت و انتشار اخبار</p>
+    <h1>سایت خبری من</h1>
+    <p>آخرین اخبار روز</p>
 </header>
 
 <nav>
-    <a href="../index.php">صفحه اصلی</a>
-    <a href="../about.php">درباره ما</a>
-    <a href="../contact.php">تماس با ما</a>
+    <a href="index.php">صفحه اصلی</a>
+    <a href="admin/index.php">مدیریت سایت</a>
 </nav>
 
 <div class="container">
 
-    <h2>افزودن خبر جدید</h2>
+    <h2>جستجو و دسته‌بندی اخبار</h2>
 
-    <form method="post" enctype="multipart/form-data">
+    <form method="get">
 
-        <label>عنوان خبر:</label>
-        <input type="text" name="title" required>
-
-        <label>متن خبر:</label>
-        <textarea name="content" required></textarea>
-
-        <label>تاریخ خبر:</label>
-        <input type="date" name="date" required>
-
-        <label>دسته‌بندی:</label>
-        <select name="category" required>
-            <option value="عمومی">عمومی</option>
-            <option value="سیاسی">سیاسی</option>
-            <option value="ورزشی">ورزشی</option>
-            <option value="اقتصادی">اقتصادی</option>
-            <option value="فناوری">فناوری</option>
-            <option value="فرهنگی">فرهنگی</option>
-        </select>
-
-        <label>تصویر خبر:</label>
-        <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
-
-        <small>فرمت مجاز JPG، PNG و WEBP؛ حداکثر ۵ مگابایت</small>
+        <input type="text" name="search"
+        placeholder="جستجوی خبر..."
+        value="<?php echo htmlspecialchars($search); ?>">
 
         <br><br>
 
-        <button type="submit" name="add">ثبت خبر</button>
+        <select name="category">
+            <option value="">همه دسته‌بندی‌ها</option>
+
+            <?php
+            $categories = ['سیاسی', 'ورزشی', 'اقتصادی', 'فناوری', 'فرهنگی', 'عمومی'];
+
+            foreach ($categories as $cat) {
+                $selected = ($category == $cat) ? 'selected' : '';
+                echo "<option value='$cat' $selected>$cat</option>";
+            }
+            ?>
+
+        </select>
+
+        <br><br>
+
+        <button type="submit">جستجو</button>
+        <a href="index.php">نمایش همه اخبار</a>
 
     </form>
 
     <hr>
 
-    <h2>خبرهای ثبت شده</h2>
+    <h2>آخرین اخبار</h2>
 
-    <?php while ($row = mysqli_fetch_assoc($result)) { ?>
+    <p>تعداد کل اخبار: <?php echo $total; ?></p>
 
-        <div class="news">
+    <?php if (mysqli_num_rows($result) > 0) { ?>
 
-            <?php if (!empty($row['image'])) { ?>
-                <img class="news-image"
-                src="../images/<?php echo htmlspecialchars(basename($row['image'])); ?>"
-                alt="تصویر خبر">
-            <?php } ?>
+        <?php while ($row = mysqli_fetch_assoc($result)) {
 
-            <h3><?php echo htmlspecialchars($row['title']); ?></h3>
+            $image = basename(str_replace('\\', '/', $row['image']));
+        ?>
 
-            <p><?php echo htmlspecialchars($row['content']); ?></p>
+            <div class="news">
 
-            <small>
-                تاریخ: <?php echo htmlspecialchars($row['news_date']); ?>
-                |
-                دسته‌بندی: <?php echo htmlspecialchars($row['category']); ?>
-            </small>
+                <?php if (!empty($image)) { ?>
 
-            <br><br>
+                    <img class="news-image"
+                    src="images/<?php echo htmlspecialchars($image); ?>"
+                    alt="<?php echo htmlspecialchars($row['title']); ?>">
 
-            <a href="edit.php?id=<?php echo $row['id']; ?>">
-                <button type="button">ویرایش</button>
-            </a>
+                <?php } ?>
 
-            <a href="delete.php?id=<?php echo $row['id']; ?>"
-            onclick="return confirm('از حذف این خبر مطمئن هستید؟')">
-                <button type="button">حذف</button>
-            </a>
+                <h3>
+                    <a href="fullNews.php?id=<?php echo $row['id']; ?>">
+                        <?php echo htmlspecialchars($row['title']); ?>
+                    </a>
+                </h3>
 
-        </div>
+                <p><?php echo htmlspecialchars($row['content']); ?></p>
+
+                <small>
+                    تاریخ: <?php echo htmlspecialchars($row['news_date']); ?>
+                    |
+                    دسته‌بندی: <?php echo htmlspecialchars($row['category']); ?>
+                </small>
+
+                <br><br>
+
+                <a href="fullNews.php?id=<?php echo $row['id']; ?>">
+                    ادامه خبر
+                </a>
+
+            </div>
+
+        <?php } ?>
+
+    <?php } else { ?>
+
+        <p>خبری پیدا نشد.</p>
 
     <?php } ?>
 
-    <a href="../index.php">بازگشت به سایت</a>
+    <div class="pagination">
+
+        <?php if ($page > 1) { ?>
+            <a href="?page=<?php echo $page-1; ?>&search=<?php echo urlencode($search); ?>&category=<?php echo urlencode($category); ?>">
+                صفحه قبل
+            </a>
+        <?php } ?>
+
+        <strong>
+            صفحه <?php echo $page; ?> از <?php echo max(1, $pages); ?>
+        </strong>
+
+        <?php if ($page < $pages) { ?>
+            <a href="?page=<?php echo $page+1; ?>&search=<?php echo urlencode($search); ?>&category=<?php echo urlencode($category); ?>">
+                صفحه بعد
+            </a>
+        <?php } ?>
+
+    </div>
 
 </div>
 
 <footer>
-    <p>پنل مدیریت سایت خبری من</p>
+    <p>تمامی حقوق این سایت محفوظ است.</p>
 </footer>
 
 </body>
 </html>
-
